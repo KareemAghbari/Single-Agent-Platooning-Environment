@@ -1,163 +1,51 @@
-# Single-Agent Platooning Environment (Gymnasium + DDPG)
+# Single-Agent Vehicle Platooning
 
-A custom 1D leader–follower platooning environment built with Gymnasium. A continuous-control agent learns longitudinal acceleration control to follow a dataset-driven lead vehicle while maintaining a safe headway.
+Train a follower to match a lead vehicle while holding a **1.5 s time headway**. The simulator uses **Gymnasium** for the control task and **Stable-Baselines3** for continuous-action DDPG. This is the single-follower precursor to the [multi-agent platooning study](https://github.com/KareemAghbari/Multi-Agent-Platooning).
 
-This repository includes:
+![Lead and follower during the synthetic braking demonstration](media/car-following.gif)
 
-- A Gymnasium-compatible environment with normalized observations and a continuous acceleration action space
-- A DDPG training script using Stable-Baselines3
-- A lightweight Matplotlib animation script for qualitative evaluation
+## Control task
 
-## Repository Contents
+| Element | Design |
+|---|---|
+| Observation | Normalized follower speed, lead speed, bumper gap, and relative speed |
+| Action | Longitudinal acceleration from -1.5 to 1.5 m/s² |
+| Simulation | 0.1 s steps; the leader follows a prescribed speed profile |
+| Reward | Shaped around a 1.5 s time gap, with penalties for unsafe spacing and acceleration effort |
+| Termination | Stops when spacing crosses the minimum or maximum gap; reaching the end of the trajectory completes the trial |
 
-- `Follow1DEnv3.py`: Gymnasium environment (trajectory playback, follower dynamics, reward shaping)
-- `TrainingAgent3.py`: DDPG training entrypoint (Monitor + DummyVecEnv + action noise)
-- `EvalScript3.py`: Loads a trained model and animates leader–follower motion
+## Synthetic benchmark
 
-## Setup
+The public demo trains DDPG for **25,000 steps** on a generated 5 m/s slowdown, then evaluates it and a gap-and-relative-speed feedback controller on the same **40 scenarios**. Evaluation uses 20 reset seeds and two held-out slowdown magnitudes, 4 and 7 m/s. A completed trial reaches the end without a spacing-limit termination. Headway mean absolute error is measured after the first 10 seconds and averaged over completed trials. Both controllers start at headways of 1.3 to 1.9 s with follower speeds at 90 to 105% of the lead speed. This isolates the braking response from the catch-up task.
 
-### Requirements
+| Controller | Completed | Mean absolute headway error |
+|---|---:|---:|
+| Gap and relative-speed feedback | 40/40 | 0.034 s |
+| DDPG | 40/40 | 0.073 s |
 
-- Python 3.9+ recommended
-- Packages: `numpy`, `gymnasium`, `stable-baselines3`, `matplotlib`
+Both controllers completed all 40 scenarios. The feedback controller held the target headway more accurately in this test. In a separate baseline check using the original wider reset range, 20 of 40 trials terminated above the maximum gap before braking began.
 
-Install:
+![Trained DDPG policy during a held-out synthetic slowdown](media/ddpg-following.gif)
 
-```bash
-pip install -r requirements.txt
-```
+![Synthetic speed and time-headway response](media/car-following-response.png)
 
-### Dataset
+![Controller completion comparison](media/controller-comparison.png)
 
-The environment expects a text file containing lead-vehicle speed trajectories. By default the scripts use:
-
-- `DataSet.txt` in the same directory as `Follow1DEnv3.py`
-
-Only two columns are read from the dataset:
-
-```python
-data = np.loadtxt(full_path, usecols=(0, 4))
-car_ids = data[:, 0].astype(int)
-speeds = data[:, 1].astype(np.float32)
-```
-
-Filtering performed at load time:
-
-- Speeds under 3 m/s are removed
-- Only car IDs with at least 200 unique speed values are retained
-
-If your dataset schema differs, update the `usecols` and filtering logic in `_load_dataset()`.
+These results describe a short synthetic experiment. The original recorded-trajectory trainer is configured for 300,000 steps. The recorded dataset and original checkpoint stay local.
 
 ## Run
 
-### Train
-
-```bash
-python TrainingAgent3.py
+```powershell
+python -m pip install -r requirements.txt
+python demo.py
 ```
 
-Training wraps the environment with `Monitor` (episode stats) and `DummyVecEnv` (required by SB3). Exploration is added via Gaussian action noise:
+The demo generates its inputs in memory and saves outputs in `outputs/demo/`. For the original workflow, place an authorized trajectory file at `data/DataSet.txt` or set `PLATOON_DATASET` to its local path. Then run `python TrainingAgent3.py` followed by `python EvalScript3.py` with the saved checkpoint in the working directory.
 
-```python
-n_actions = env.action_space.shape[-1]
-action_noise = NormalActionNoise(
-    mean=np.zeros(n_actions),
-    sigma=0.5 * np.ones(n_actions)
-)
-```
-
-The trained model is saved to `follow1d_ddpg_model_fixed.zip`.
-
-### Evaluate (Animation)
-
-```bash
-python EvalScript3.py
-```
-
-This script loads the saved model, steps the environment and animates the leader and ego vehicles as rectangles on a scrolling x-axis window.
-
-## Environment Details
-
-### Action Space
-
-A single continuous acceleration command is used:
-
-```python
-self.action_space = spaces.Box(
-    low=np.array([-self.d_max], dtype=np.float32),
-    high=np.array([self.a_max], dtype=np.float32),
-    dtype=np.float32
-)
-```
-
-In `step()` the action is clamped into bounds before applying dynamics.
-
-### Observation Space
-
-The observation is a 4D normalized state vector:
-
-```python
-dx_norm = np.clip(self.get_relative_distance() / self.max_gap_dist, -0.2, 1.0)
-rel_v_norm = np.clip(self.get_relative_velocity() / self.v_max, -1.0, 1.0)
-
-return np.array(
-    [
-        self.ego_vx / self.v_max,
-        self.lead_vx / self.v_max,
-        dx_norm,
-        rel_v_norm
-    ],
-    dtype=np.float32
-)
-```
-
-This keeps the learning scale stable and prevents large raw distances or speeds from dominating optimization.
-
-### Dynamics
-
-Leader speed is replayed from the dataset each step, while the follower updates via basic kinematics:
-
-```python
-self.lead_vx = float(self.lead_speeds[self.traj_index])
-
-self.ego_vx = np.clip(self.ego_vx + accel * self.dt, 0.0, self.v_max)
-
-self.ego_x += self.ego_vx * self.dt + 0.5 * accel * (self.dt ** 2)
-self.lead_x += self.lead_vx * self.dt
-```
-
-### Reward Shaping
-
-The reward combines headway safety, time-gap tracking and control smoothness:
-
-```python
-reward += np.exp(-((time_gap - self.desired_gap) / 0.5) ** 2) * 0.5
-reward -= 0.05 * (action[0] ** 2)
-return np.clip(reward, -1.0, 1.0)
-```
-
-- The Gaussian term rewards time gaps near `desired_gap`
-- The quadratic penalty discourages excessive acceleration magnitude
-- Unsafe following distances receive hard negative rewards
-
-### Termination and Truncation
-
-Episodes terminate early if distance constraints are violated and truncate when the dataset trajectory ends:
-
-```python
-if self.get_relative_distance() < self.min_gap_dist:
-    terminated = True
-if self.get_relative_distance() > self.max_gap_dist:
-    terminated = True
-
-truncated = self.steps >= self.max_steps
-```
-
-## Notes for Reproducibility
-
-- `reset(seed=...)` uses NumPy’s RNG to select a trajectory and initial conditions deterministically
-- To debug on a fixed vehicle, set `car_id=<id>` when constructing `Follow1DEnv3`
-
-## License
-
-Add a license file if you plan to share this publicly outside a class or portfolio context.
+| File | Purpose |
+|---|---|
+| `Follow1DEnv3.py` | Vehicle dynamics, observation, reward, and gap-limit handling |
+| `TrainingAgent3.py` | Original DDPG training entry point |
+| `EvalScript3.py` | Interactive viewer for the saved DDPG policy |
+| `demo.py` | Synthetic training, matched benchmark, plots, and GIF |
+| `media/` | Figures generated from synthetic inputs |

@@ -1,0 +1,1 @@
+Keep authorized trajectory files here locally. The loader uses vehicle ID in column 1 and speed in m/s in column 5. Eligible profiles need at least 200 unique speed values after filtering below 3 m/s.

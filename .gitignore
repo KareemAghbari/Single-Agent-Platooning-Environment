@@ -1,0 +1,13 @@
+__pycache__/
+*.py[cod]
+.venv/
+/data/*
+!/data/README.md
+DataSet.txt
+VehicleSpeeds*.txt
+*.csv
+*.npz
+*.npy
+*.zip
+*.pt
+/outputs/

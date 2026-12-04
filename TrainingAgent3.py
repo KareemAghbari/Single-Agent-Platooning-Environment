@@ -1,3 +1,5 @@
+import os
+
 import numpy as np
 from stable_baselines3 import DDPG
 from stable_baselines3.common.noise import NormalActionNoise
@@ -7,7 +9,7 @@ from stable_baselines3.common.vec_env import DummyVecEnv
 from Follow1DEnv3 import Follow1DEnv3
 
 
-DATASET_PATH = "DataSet.txt"
+DATASET_PATH = os.environ.get("PLATOON_DATASET", "data/DataSet.txt")
 MODEL_BASENAME = "follow1d_ddpg_model_fixed"
 TOTAL_TIMESTEPS = 300_000
 DT = 0.1

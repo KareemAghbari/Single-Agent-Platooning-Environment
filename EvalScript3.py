@@ -1,3 +1,5 @@
+import os
+
 import matplotlib.pyplot as plt
 from matplotlib.patches import Rectangle
 from matplotlib.animation import FuncAnimation
@@ -7,7 +9,7 @@ from stable_baselines3 import DDPG
 from Follow1DEnv3 import Follow1DEnv3
 
 
-DATASET_PATH = "DataSet.txt"
+DATASET_PATH = os.environ.get("PLATOON_DATASET", "data/DataSet.txt")
 MODEL_BASENAME = "follow1d_ddpg_model_fixed"
 DT = 0.1
 
@@ -46,7 +48,7 @@ def main():
 
     def set_viewport():
         x_min = min(env.ego_x, env.lead_x) - 10.0
-        x_max = x_min + SCROLL_WINDOW_METERS
+        x_max = max(x_min + SCROLL_WINDOW_METERS, env.lead_x + env.vehicle_length + 10.0)
         ax.set_xlim(x_min, x_max)
 
     set_viewport()
@@ -74,7 +76,7 @@ def main():
 
         return leader_box, ego_box
 
-    FuncAnimation(fig, update, frames=MAX_FRAMES, interval=INTERVAL_MS, blit=False)
+    animation = FuncAnimation(fig, update, frames=MAX_FRAMES, interval=INTERVAL_MS, blit=False)
     plt.show()
 
 

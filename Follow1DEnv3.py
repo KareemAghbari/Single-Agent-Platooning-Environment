@@ -5,7 +5,7 @@ import os
 
 
 class Follow1DEnv3(gym.Env):
-   
+
     metadata = {'render_modes': ['human'], 'render_fps': 4}
 
     # Initializing all the settings/parameters for the environment
@@ -40,7 +40,7 @@ class Follow1DEnv3(gym.Env):
         # Load all car IDs + their speed data from the dataset file
         # filter to only "valid" cars with enough unique speeds
         self.all_car_ids, self.all_speeds, self.unique_car_ids = self._load_dataset(trajectory_file)
-    
+
         # The agent outputs ONE continuous value = acceleration
         # Negative means braking, positive means accelerating
         self.action_space = spaces.Box(
@@ -104,7 +104,7 @@ class Follow1DEnv3(gym.Env):
     # Gym reset: starts a new episode
     def reset(self, seed=None, options=None):
         super().reset(seed=seed)
-        rng = np.random.default_rng(seed) 
+        rng = np.random.default_rng(seed)
 
         # Pick which car ID to use for this episode
         if self.fixed_car_id is None:
@@ -226,7 +226,7 @@ class Follow1DEnv3(gym.Env):
             terminated = True
 
         # Truncation if step limit reached
-        truncated = self.steps >= self.max_steps
+        truncated = self.steps + 1 >= self.max_steps
 
         # Update counters
         self.steps += 1
